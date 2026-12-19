@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pryvon — Autonomous Operations, Built to Scale</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#090B0E',
+            slateCard: '#11151B',
+            graphite: '#1A2029',
+            steel: '#252D3A',
+            cyan: { DEFAULT: '#22D3EE', 400: '#22D3EE', 500: '#06B6D4' },
+            pulse: '#3B82F6',
+            metallic: '#F1F5F9',
+            silver: '#94A3B8',
+            emerald: '#10B981',
+            amber: '#F59E0B',
+            crimson: '#EF4444'
+          },
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'sans-serif'],
+            sans: ['Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      background-color: #090B0E;
+      color: #F1F5F9;
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(37, 45, 58, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(37, 45, 58, 0.25) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090B0E; }
+    ::-webkit-scrollbar-thumb { background: #252D3A; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3B475C; }
+    .fade-in { animation: fadeIn 0.22s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .pulse-dot { animation: pulseDot 2s infinite; }
+  </style>
+</head>
+<body class="min-h-screen bg-obsidian text-metallic selection:bg-cyan/20 selection:text-cyan">
+  <div id="app"></div>
+
+  <script>
+    // --- Persistent State Management ---
+    const STORAGE_KEY = 'pryvon_platform_state_v1';
+
+    const DEFAULT_STATE = {
+      route: 'home', // home, dashboard, workflows, agents, logs, integrations, settings
+      billing: 'annual',
+      activeShowcaseTab: 'lead',
+      selectedNodeId: 'n2',
+      expandedLogId: null,
+      logFilterStatus: 'All',
+      logSearch: '',
+      integrationFilter: 'All',
+      agents: [
+        { id: 'ag-1', name: 'Inbound Qualifier', model: 'Claude 3.7 Sonnet', runs: 14820, success: 99.4, latency: '118ms', active: true, desc: 'Scores inbound leads, enriches CRM profiles, and routes high-intent accounts.' },
+        { id: 'ag-2', name: 'Contract Reviewer', model: 'GPT-4o', runs: 3140, success: 98.9, latency: '420ms', active: true, desc: 'Flags non-standard indemnity clauses and summarizes MSA deviations.' },
+        { id: 'ag-3', name: 'Ticket Triager', model: 'Gemini 2.5 Flash', runs: 28940, success: 99.7, latency: '86ms', active: true, desc: 'Categorizes Zendesk tickets, detects urgency, and drafts suggested replies.' },
+        { id: 'ag-4', name: 'Invoice Extractor', model: 'GPT-4o mini', runs: 9612, success: 99.1, latency: '195ms', active: true, desc: 'Extracts line items from PDF invoices and validates PO numbers.' },
+        { id: 'ag-5', name: 'Churn Sentinel', model: 'Claude 3.5 Haiku', runs: 1205, success: 97.8, latency: '142ms', active: false, desc: 'Monitors product telemetry and flags accounts with declining seat usage.' },
+        { id: 'ag-6', name: 'Compliance Auditor', model: 'GPT-4o', runs: 840, success: 99.9, latency: '510ms', active: true, desc: 'Checks outbound data syncs against SOC 2 and zero-retention policies.' }
+      ],
+      workflows: [
+        {
+          id: 'wf-1',
+          name: 'Enterprise Lead Routing',
+          status: 'Active',
+          runs24h: 1248,
+          avgLatency: '140ms',
+          nodes: [
+            { id: 'n1', type: 'Trigger', title: 'Webhook: HubSpot Form', sub: 'POST /hooks/lead-in', status: 'Active', latency: '12ms', retries: 3, payload: { email: 'vp.ops@acme-corp.io', employees: 850, source: 'enterprise_demo' } },
+            { id: 'n2', type: 'AI Agent', title: 'Inbound Qualifier', sub: 'Enrich & Score (0–100)', status: 'Running', latency: '94ms', retries: 2, payload: { score: 92, tier: 'Enterprise', region: 'NA-East', owner: 'sarah.chen' } },
+            { id: 'n3', type: 'Condition', title: 'Score >= 80?', sub: 'Branch: High Intent', status: 'Active', latency: '4ms', retries: 0, payload: { condition: 'score >= 80', matched: true, route: 'fast_track' } },
+            { id: 'n4', type: 'Action', title: 'Slack + Salesforce', sub: 'Assign AE & notify #deals', status: 'Active', latency: '30ms', retries: 3, payload: { channel: '#enterprise-deals', sfdc_id: '00Q5g000008xK9a', status: 'routed' } }
+          ]
+        }
+      ],
+      logs: [
+        { id: 'log-9041', workflow: 'Enterprise Lead Routing', agent: 'Inbound Qualifier', status: 'Completed', latency: '132ms', tokens: 640, time: '2s ago', input: '{"email":"director@kestrel.ai","arr_est":120000}', output: '{"score":94,"assigned":"AE Team A","slack_ts":"1734651120"}' },
+        { id: 'log-9040', workflow: 'Invoice Triage', agent: 'Invoice Extractor', status: 'Running', latency: '188ms', tokens: 1120, time: '14s ago', input: '{"doc":"INV-2026-4419.pdf","vendor":"CloudCore"}', output: '{"status":"processing_ocr","line_items":6}' },
+        { id: 'log-9039', workflow: 'Support Escalation', agent: 'Ticket Triager', status: 'Retrying', latency: '412ms', tokens: 490, time: '38s ago', input: '{"ticket_id":"ZD-8821","priority":"urgent"}', output: '{"error":"429 Rate Limit","retry_attempt":2}' },
+        { id: 'log-9038', workflow: 'Contract Review Flow', agent: 'Contract Reviewer', status: 'Completed', latency: '510ms', tokens: 3840, time: '1m ago', input: '{"file":"MSA_Northstar_v3.pdf"}', output: '{"risk_level":"low","flags":1}' },
+        { id: 'log-9037', workflow: 'Billing Sync', agent: 'Compliance Auditor', status: 'Failed', latency: '95ms', tokens: 210, time: '3m ago', input: '{"account":"acct_9941","region":"EU"}', output: '{"error":"Missing signature header","blocked":true}' },
+        { id: 'log-9036', workflow: 'Enterprise Lead Routing', agent: 'Inbound Qualifier', status: 'Completed', latency: '119ms', tokens: 580, time: '5m ago', input: '{"email":"ops@meridian.dev","employees":420}', output: '{"score":86,"assigned":"AE Team B"}' }
+      ],
+      integrations: [
+        { id: 'int-1', name: 'Slack', cat: 'Messaging', connected: true, desc: 'Real-time alerts, approvals, and deal room notifications.' },
+        { id: 'int-2', name: 'HubSpot', cat: 'CRM', connected: true, desc: 'Bi-directional contact sync, form triggers, and lifecycle updates.' },
+        { id: 'int-3', name: 'Salesforce', cat: 'CRM', connected: true, desc: 'Lead routing, opportunity enrichment, and Apex webhooks.' },
+        { id: 'int-4', name: 'Notion', cat: 'Docs', connected: false, desc: 'Index SOPs and write automated meeting or incident briefs.' },
+        { id: 'int-5', name: 'Stripe', cat: 'Billing', connected: true, desc: 'Invoice extraction, dunning triggers, and MRR telemetry.' },
+        { id: 'int-6', name: 'GitHub', cat: 'DevOps', connected: false, desc: 'PR triage, release notes generation, and incident linkage.' },
+        { id: 'int-7', name: 'Webhooks', cat: 'Core', connected: true, desc: 'Custom signed HTTP endpoints with automatic exponential backoff.' }
+      ],
+      apiKeys: [
+        { id: 'key-1', name: 'Production Runtime', prefix: 'prv_live_98a4...f21c', created: 'Oct 12, 2026', lastUsed: '2m ago' },
+        { id: 'key-2', name: 'Staging CI/CD', prefix: 'prv_test_44b1...88d0', created: 'Nov 03, 2026', lastUsed: '4h ago' }
+      ]
+    };
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) return { ...DEFAULT_STATE, ...JSON.parse(saved) };
+      } catch (e) {}
+      return structuredClone(DEFAULT_STATE);
+    }
+
+    let state = loadState();
+    let cmdOpen = false;
+    let cmdQuery = '';
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function setState(patch) {
+      state = { ...state, ...patch };
+      saveState();
+      render();
+    }
+
+    // --- Shared UI Helpers ---
+    const LogoMark = (size = 24) => `
+      <svg width="${size}" height="${size}" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" class="shrink-0">
+        <path d="M7 22V8.5C7 6.567 8.567 5 10.5 5H16.5C19.538 5 22 7.462 22 10.5C22 13.538 19.538 16 16.5 16H12" stroke="#F1F5F9" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M7 16H12L17 10.5" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="18.2" cy="10.5" r="2.6" fill="#22D3EE"/>
+      </svg>
+    `;
+
+    function StatusPill(status) {
+      const map = {
+        Active: 'bg-emerald/10 text-emerald border-emerald/25',
+        Completed: 'bg-emerald/10 text-emerald border-emerald/25',
+        Healthy: 'bg-emerald/10 text-emerald border-emerald/25',
+        Running: 'bg-pulse/10 text-pulse border-pulse/25',
+        Syncing: 'bg-pulse/10 text-pulse border-pulse/25',
+        Queued: 'bg-pulse/10 text-pulse border-pulse/25',
+        Retrying: 'bg-amber/10 text-amber border-amber/25',
+        Pending: 'bg-amber/10 text-amber border-amber/25',
+        Failed: 'bg-crimson/10 text-crimson border-crimson/25',
+        Paused: 'bg-crimson/10 text-crimson border-crimson/25'
+      };
+      const cls = map[status] || 'bg-graphite text-silver border-steel';
+      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${cls}">
+        <span class="w-1.5 h-1.5 rounded-full bg-current ${status === 'Running' ? 'pulse-dot' : ''}"></span>
+        ${status}
+      </span>`;
+    }
+
+    function MetricCard(label, value, delta, positive = true) {
+      return `
+        <div class="bg-slateCard border border-steel rounded-xl p-4 hover:bg-graphite/60 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-silver font-medium">${label}</span>
+            <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${positive ? 'bg-emerald/10 text-emerald' : 'bg-amber/10 text-amber'}">${delta}</span>
+          </div>
+          <div class="text-2xl font-display font-bold text-metallic tabular-nums tracking-tight">${value}</div>
+          <div class="mt-3 h-7 flex items-end gap-1">
+            ${[38, 52, 46, 68, 60, 79, 86, 74, 92, 88].map((h, i) => `
+              <div class="flex-1 rounded-sm ${i === 9 ? 'bg-cyan' : 'bg-pulse/35'}" style="height:${h}%"></div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // --- Showcase Tabs Data ---
+    const SHOWCASE = {
+      lead: {
+        title: 'Lead Routing',
+        steps: ['Webhook: Form Submit', 'Inbound Qualifier', 'Score >= 80', 'Slack #deals'],
+        log: `[14:22:01.042] trigger.received  hubspot.form_id=ent_demo
+[14:22:01.136] agent.completed   score=92 tier="Enterprise"
+[14:22:01.140] router.branch     matched="fast_track"
+[14:22:01.170] action.dispatched slack=#enterprise-deals`
+      },
+      invoice: {
+        title: 'Invoice Triage',
+        steps: ['Email PDF Trigger', 'Invoice Extractor', 'PO Match Check', 'NetSuite Sync'],
+        log: `[14:19:12.011] trigger.received  invoice=INV-2026-4419.pdf
+[14:19:12.206] agent.completed   total=$14,820.00 po="PO-884"
+[14:19:12.212] router.branch     status="exact_match"
+[14:19:12.288] action.dispatched erp.netsuite.queued`
+      },
+      support: {
+        title: 'Support Escalation',
+        steps: ['Zendesk Webhook', 'Ticket Triager', 'Urgency = Critical', 'PagerDuty + Linear'],
+        log: `[14:15:44.008] trigger.received  ticket=ZD-8821
+[14:15:44.094] agent.completed   intent="outage" conf=0.98
+[14:15:44.098] router.branch     escalate=true
+[14:15:44.142] action.dispatched linear.issue=OPS-412`
+      },
+      sync: {
+        title: 'Data Sync',
+        steps: ['Cron: Every 5m', 'Schema Mapper', 'Compliance Auditor', 'Snowflake Upsert'],
+        log: `[14:10:00.002] trigger.cron      job=warehouse_sync
+[14:10:00.118] transform.mapped  rows=12,480
+[14:10:00.220] agent.completed   pii_scrubbed=true
+[14:10:00.391] action.dispatched snowflake.upsert_ok`
+      }
+    };
+
+    // --- Actions ---
+    window.navTo = (route) => setState({ route });
+    window.toggleAgent = (id) => {
+      const agents = state.agents.map(a => a.id === id ? { ...a, active: !a.active } : a);
+      setState({ agents });
+    };
+    window.toggleIntegration = (id) => {
+      const integrations = state.integrations.map(i => i.id === id ? { ...i, connected: !i.connected } : i);
+      setState({ integrations });
+    };
+    window.runSampleWorkflow = () => {
+      const newLog = {
+        id: 'log-' + Math.floor(9050 + Math.random() * 900),
+        workflow: 'Enterprise Lead Routing',
+        agent: 'Inbound Qualifier',
+        status: 'Completed',
+        latency: Math.floor(95 + Math.random() * 65) + 'ms',
+        tokens: Math.floor(420 + Math.random() * 380),
+        time: 'just now',
+        input: '{"email":"ops.lead@vanguard.io","employees":640}',
+        output: '{"score":91,"assigned":"AE Team A","status":"routed"}'
+      };
+      const wfs = state.workflows.map(w => ({ ...w, runs24h: w.runs24h + 1 }));
+      setState({ logs: [newLog, ...state.logs].slice(0, 12), workflows: wfs });
+    };
+    window.createApiKey = () => {
+      const rand = Math.random().toString(16).slice(2, 6);
+      const newKey = {
+        id: 'key-' + Date.now(),
+        name: 'Automation Key #' + (state.apiKeys.length + 1),
+        prefix: `prv_live_${rand}...e91b`,
+        created: 'Dec 20, 2026',
+        lastUsed: 'never'
+      };
+      setState({ apiKeys: [newKey, ...state.apiKeys] });
+    };
+    window.toggleCmd = () => { cmdOpen = !cmdOpen; cmdQuery = ''; render(); };
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        window.toggleCmd();
+      } else if (e.key === 'Escape' && cmdOpen) {
+        cmdOpen = false;
+        render();
+      }
+    });
+
+    // --- Public Marketing Site ---
+    function renderHome() {
+      const sc = SHOWCASE[state.activeShowcaseTab];
+      const annual = state.billing === 'annual';
+      return `
+        <div class="min-h-screen flex flex-col">
+          <!-- Navbar -->
+          <header class="sticky top-0 z-40 border-b border-steel/80 bg-obsidian/85 backdrop-blur">
+            <div class="max-w-7xl mx-auto px-5 h-16 flex items-center justify-between">
+              <button onclick="navTo('home')" class="flex items-center gap-2.5 text-left">
+                ${LogoMark(24)}
+                <span class="font-display font-bold tracking-[0.04em] text-base text-metallic">PRYVON</span>
+              </button>
+              <nav class="hidden md:flex items-center gap-7 text-sm text-silver">
+                <a href="#platform" class="hover:text-metallic transition">Platform</a>
+                <a href="#workflows" class="hover:text-metallic transition">Workflows</a>
+                <a href="#security" class="hover:text-metallic transition">Security</a>
+                <a href="#pricing" class="hover:text-metallic transition">Pricing</a>
+                <button onclick="navTo('dashboard')" class="hover:text-cyan transition">Live App</button>
+              </nav>
+              <div class="flex items-center gap-2.5">
+                <button onclick="toggleCmd()" class="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-steel bg-slateCard text-xs text-silver hover:text-metallic">
+                  <span>Search</span>
+                  <kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-graphite text-silver">⌘K</kbd>
+                </button>
+                <button onclick="navTo('dashboard')" class="text-sm text-silver hover:text-metallic px-3 py-1.5">Sign in</button>
+                <button onclick="navTo('dashboard')" class="text-sm font-medium bg-pulse hover:bg-blue-500 text-white px-4 py-1.5 rounded-lg transition">Start free</button>
+              </div>
+            </div>
+          </header>
+
+          <!-- Hero -->
+          <section class="relative grid-bg border-b border-steel/70">
+            <div class="max-w-7xl mx-auto px-5 py-16 md:py-20 grid lg:grid-cols-12 gap-10 items-center">
+              <div class="lg:col-span-6 space-y-6">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-steel bg-slateCard text-xs text-silver">
+                  <span class="w-1.5 h-1.5 rounded-full bg-cyan pulse-dot"></span>
+                  <span>v2.4 Autonomous Engine — 140ms avg latency</span>
+                </div>
+                <h1 class="font-display font-bold text-4xl md:text-5xl lg:text-6xl leading-[1.06] tracking-[-0.025em] text-metallic">
+                  Autonomous operations,<br />built to scale.
+                </h1>
+                <p class="text-base md:text-lg text-silver max-w-xl leading-relaxed">
+                  Pryvon connects your AI agents, APIs, and approval gates into one deterministic runtime engineered for enterprise RevOps and engineering teams.
+                </p>
+                <div class="flex flex-wrap gap-3 pt-1">
+                  <button onclick="navTo('dashboard')" class="px-5 py-2.5 rounded-lg bg-pulse hover:bg-blue-500 text-white text-sm font-medium transition">
+                    Launch Live Demo
+                  </button>
+                  <button onclick="navTo('workflows')" class="px-5 py-2.5 rounded-lg border border-steel bg-slateCard hover:bg-graphite text-metallic text-sm font-medium transition">
+                    Explore Workflows
+                  </button>
+                </div>
+              </div>
+
+              <!-- Interactive Hero Pipeline Card -->
+              <div class="lg:col-span-6">
+                <div class="bg-slateCard border border-steel rounded-2xl overflow-hidden">
+                  <div class="px-4 py-3 border-b border-steel flex items-center justify-between bg-obsidian/40">
+                    <div class="flex items-center gap-2 text-xs font-mono text-silver">
+                      <span class="w-2 h-2 rounded-full bg-emerald"></span>
+                      pipeline://lead-routing-prod
+                    </div>
+                    <button onclick="runSampleWorkflow()" class="text-[11px] font-medium px-2.5 py-1 rounded border border-cyan/30 text-cyan bg-cyan/10 hover:bg-cyan/20 transition">
+                      Run Test
+                    </button>
+                  </div>
+                  <div class="p-5 space-y-3">
+                    ${state.workflows[0].nodes.map((n, idx) => `
+                      <div class="flex items-center gap-3 p-3 rounded-xl border border-steel bg-obsidian/60">
+                        <div class="w-7 h-7 rounded-lg bg-graphite border border-steel flex items-center justify-center font-mono text-[11px] text-cyan">0${idx + 1}</div>
+                        <div class="flex-1 min-w-0">
+                          <div class="text-sm font-medium text-metallic truncate">${n.title}</div>
+                          <div class="text-xs font-mono text-silver truncate">${n.sub}</div>
+                        </div>
+                        <div class="text-right shrink-0">
+                          ${StatusPill(n.status)}
+                          <div class="text-[10px] font-mono text-silver mt-1 tabular-nums">${n.latency}</div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Trust & Metric Strip -->
+          <section class="border-b border-steel bg-slateCard/40">
+            <div class="max-w-7xl mx-auto px-5 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-center md:text-left">
+              <div><div class="text-2xl font-display font-bold tabular-nums">99.98%</div><div class="text-xs text-silver mt-1">Uptime SLA</div></div>
+              <div><div class="text-2xl font-display font-bold tabular-nums text-cyan">140ms</div><div class="text-xs text-silver mt-1">Avg. Execution Latency</div></div>
+              <div><div class="text-2xl font-display font-bold tabular-nums">4.2M</div><div class="text-xs text-silver mt-1">Tasks Executed / Day</div></div>
+              <div><div class="text-2xl font-display font-bold tabular-nums">SOC 2 Type II</div><div class="text-xs text-silver mt-1">Zero Data Retention Ready</div></div>
+            </div>
+          </section>
+
+          <!-- Interactive Workflow Showcase -->
+          <section id="workflows" class="max-w-7xl mx-auto px-5 py-20 w-full">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+              <div>
+                <h2 class="font-display font-bold text-2xl md:text-3xl tracking-tight">Deterministic Workflows</h2>
+                <p class="text-sm text-silver mt-1.5">Inspect live execution graphs and structured JSON logs across teams.</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5 bg-slateCard p-1 rounded-xl border border-steel">
+                ${Object.entries(SHOWCASE).map(([k, v]) => `
+                  <button onclick="setState({ activeShowcaseTab: '${k}' })" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${state.activeShowcaseTab === k ? 'bg-graphite text-metallic border border-steel' : 'text-silver hover:text-metallic'}">
+                    ${v.title}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="bg-slateCard border border-steel rounded-2xl p-6 grid lg:grid-cols-12 gap-6 items-center">
+              <div class="lg:col-span-7 grid sm:grid-cols-2 gap-3">
+                ${sc.steps.map((step, i) => `
+                  <div class="p-4 rounded-xl border border-steel bg-obsidian/70 flex items-center gap-3">
+                    <span class="font-mono text-xs text-cyan bg-cyan/10 px-2 py-1 rounded">S${i + 1}</span>
+                    <span class="text-sm font-medium text-metallic">${step}</span>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="lg:col-span-5 bg-obsidian border border-steel rounded-xl p-4 font-mono text-[11px] leading-relaxed text-emerald overflow-x-auto whitespace-pre">${sc.log}</div>
+            </div>
+          </section>
+
+          <!-- Bento Capabilities Grid -->
+          <section id="platform" class="max-w-7xl mx-auto px-5 pb-20 w-full">
+            <h2 class="font-display font-bold text-2xl md:text-3xl tracking-tight mb-8">Core Platform Capabilities</h2>
+            <div class="grid md:grid-cols-3 gap-4">
+              ${[
+                ['Autonomous Agents', 'Deploy multi-model agents with bounded tool access and retry policies.'],
+                ['Visual Flow Builder', 'Compose triggers, conditions, and actions on a strict node canvas.'],
+                ['API Connectors', 'Native adapters for Slack, HubSpot, Salesforce, Stripe, Notion, and GitHub.'],
+                ['Human-in-the-Loop', 'Route sensitive payouts or contract edits to Slack approval gates.'],
+                ['Audit Logs', 'Every token, payload, and decision timestamped in immutable logs.'],
+                ['Role-Based Access', 'Granular Admin, Builder, and Viewer permissions with SSO/SAML.']
+              ].map(([t, d]) => `
+                <div class="bg-slateCard border border-steel rounded-xl p-5 hover:border-cyan/40 transition">
+                  <h3 class="font-display font-semibold text-base text-metallic">${t}</h3>
+                  <p class="text-sm text-silver mt-2 leading-relaxed">${d}</p>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- Security Band -->
+          <section id="security" class="border-y border-steel bg-slateCard/60">
+            <div class="max-w-7xl mx-auto px-5 py-14 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div>
+                <h2 class="font-display font-bold text-2xl tracking-tight">Enterprise Governance by Default</h2>
+                <p class="text-sm text-silver mt-1.5 max-w-xl">AES-256 encryption at rest, TLS 1.3 in transit, SSO/SAML, full immutable audit trails, and optional zero data retention on LLM endpoints.</p>
+              </div>
+              <div class="flex flex-wrap gap-2 text-xs font-mono">
+                <span class="px-3 py-1.5 rounded-lg border border-steel bg-obsidian text-emerald">SOC 2 Type II</span>
+                <span class="px-3 py-1.5 rounded-lg border border-steel bg-obsidian text-cyan">SSO / SAML</span>
+                <span class="px-3 py-1.5 rounded-lg border border-steel bg-obsidian text-metallic">Zero Retention</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Pricing -->
+          <section id="pricing" class="max-w-7xl mx-auto px-5 py-20 w-full">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-10">
+              <div>
+                <h2 class="font-display font-bold text-2xl md:text-3xl tracking-tight">Transparent Pricing</h2>
+                <p class="text-sm text-silver mt-1">Scale execution volume without opaque seat penalties.</p>
+              </div>
+              <div class="inline-flex p-1 rounded-xl border border-steel bg-slateCard">
+                <button onclick="setState({ billing: 'monthly' })" class="px-3.5 py-1.5 text-xs font-medium rounded-lg ${!annual ? 'bg-graphite text-metallic' : 'text-silver'}">Monthly</button>
+                <button onclick="setState({ billing: 'annual' })" class="px-3.5 py-1.5 text-xs font-medium rounded-lg ${annual ? 'bg-pulse text-white' : 'text-silver'}">Annual (-20%)</button>
+              </div>
+            </div>
+            <div class="grid md:grid-cols-3 gap-5">
+              ${[
+                ['Starter', annual ? '$79' : '$99', 'For lean ops teams automating core pipelines.', ['25,000 tasks / mo', '5 active agents', '7-day audit logs']],
+                ['Growth', annual ? '$239' : '$299', 'For scaling RevOps and AI-native startups.', ['250,000 tasks / mo', 'Unlimited agents', '90-day audit logs', 'Human-in-the-loop']],
+                ['Enterprise', 'Custom', 'Dedicated runtime, VPC peering, and SLA.', ['Unlimited tasks', 'SSO / SAML + RBAC', 'Zero data retention', 'Dedicated engineer']]
+              ].map(([name, price, desc, feats], idx) => `
+                <div class="bg-slateCard border ${idx === 1 ? 'border-cyan/60' : 'border-steel'} rounded-2xl p-6 flex flex-col">
+                  <div class="flex items-center justify-between">
+                    <span class="font-display font-semibold text-lg">${name}</span>
+                    ${idx === 1 ? '<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-cyan/10 text-cyan border border-cyan/30">Popular</span>' : ''}
+                  </div>
+                  <div class="mt-4 flex items-baseline gap-1">
+                    <span class="text-3xl font-display font-bold tabular-nums">${price}</span>
+                    ${price !== 'Custom' ? '<span class="text-xs text-silver">/ mo</span>' : ''}
+                  </div>
+                  <p class="text-sm text-silver mt-2">${desc}</p>
+                  <ul class="mt-6 space-y-2.5 text-sm text-silver flex-1">
+                    ${feats.map(f => `<li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>${f}</li>`).join('')}
+                  </ul>
+                  <button onclick="navTo('dashboard')" class="mt-6 w-full py-2.5 rounded-lg text-sm font-medium transition ${idx === 1 ? 'bg-pulse hover:bg-blue-500 text-white' : 'border border-steel bg-obsidian hover:bg-graphite text-metallic'}">
+                    ${price === 'Custom' ? 'Contact Sales' : 'Start with ' + name}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- Footer -->
+          <footer class="border-t border-steel bg-obsidian mt-auto">
+            <div class="max-w-7xl mx-auto px-5 py-12 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
+              <div><div class="font-semibold text-metallic mb-3">Product</div><div class="space-y-2 text-silver"><div>Platform</div><div>Workflows</div><div>Agents</div><div>Pricing</div></div></div>
+              <div><div class="font-semibold text-metallic mb-3">Solutions</div><div class="space-y-2 text-silver"><div>RevOps</div><div>Finance Ops</div><div>Support Triage</div><div>Engineering</div></div></div>
+              <div><div class="font-semibold text-metallic mb-3">Resources</div><div class="space-y-2 text-silver"><div>Documentation</div><div>API Reference</div><div>Status Page</div><div>Changelog</div></div></div>
+              <div><div class="font-semibold text-metallic mb-3">Company</div><div class="space-y-2 text-silver"><div>Security</div><div>SOC 2</div><div>Privacy</div><div>Terms</div></div></div>
+            </div>
+            <div class="border-t border-steel/60">
+              <div class="max-w-7xl mx-auto px-5 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-silver">
+                <span>© 2026 Pryvon Inc. All rights reserved.</span>
+                <span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald/10 text-emerald border border-emerald/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald pulse-dot"></span>
+                  All systems operational
+                </span>
+              </div>
+            </div>
+          </footer>
+        </div>
+      `;
+    }
+
+    // --- Interactive App / Dashboard Shell ---
+    function renderAppShell(content) {
+      const navItems = [
+        ['dashboard', 'Overview'],
+        ['workflows', 'Workflows'],
+        ['agents', 'AI Agents'],
+        ['logs', 'Execution Logs'],
+        ['integrations', 'Integrations'],
+        ['settings', 'Team & Settings']
+      ];
+      return `
+        <div class="min-h-screen flex bg-obsidian">
+          <!-- Sidebar -->
+          <aside class="hidden md:flex w-60 flex-col border-r border-steel bg-slateCard shrink-0">
+            <div class="h-16 px-5 border-b border-steel flex items-center justify-between">
+              <button onclick="navTo('home')" class="flex items-center gap-2.5">
+                ${LogoMark(22)}
+                <span class="font-display font-bold tracking-[0.04em] text-sm text-metallic">PRYVON</span>
+              </button>
+            </div>
+            <nav class="p-3 space-y-1 flex-1">
+              ${navItems.map(([id, label]) => `
+                <button onclick="navTo('${id}')" class="w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition ${state.route === id ? 'bg-graphite text-cyan border border-steel' : 'text-silver hover:text-metallic hover:bg-graphite/50'}">
+                  ${label}
+                </button>
+              `).join('')}
+            </nav>
+            <div class="p-4 border-t border-steel text-xs text-silver">
+              <div class="flex items-center justify-between mb-1">
+                <span>Monthly Tasks</span>
+                <span class="font-mono tabular-nums text-metallic">64%</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-obsidian overflow-hidden">
+                <div class="h-full bg-cyan rounded-full" style="width:64%"></div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Main -->
+          <div class="flex-1 flex flex-col min-w-0">
+            <header class="h-16 px-4 md:px-6 border-b border-steel bg-obsidian/90 backdrop-blur flex items-center justify-between gap-3 sticky top-0 z-30">
+              <div class="flex items-center gap-3">
+                <button onclick="navTo('home')" class="md:hidden">${LogoMark(20)}</button>
+                <span class="font-display font-semibold text-base capitalize">${state.route}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="toggleCmd()" class="px-3 py-1.5 rounded-lg border border-steel bg-slateCard text-xs text-silver hover:text-metallic flex items-center gap-2">
+                  <span>Command</span>
+                  <kbd class="font-mono text-[10px] px-1 rounded bg-graphite">⌘K</kbd>
+                </button>
+                <button onclick="runSampleWorkflow()" class="px-3 py-1.5 rounded-lg bg-pulse hover:bg-blue-500 text-white text-xs font-medium transition">
+                  + Run Pipeline
+                </button>
+              </div>
+            </header>
+            <main class="flex-1 p-4 md:p-6 max-w-6xl w-full mx-auto fade-in">
+              ${content}
+            </main>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboard() {
+      const activeCount = state.agents.filter(a => a.active).length;
+      return renderAppShell(`
+        <div class="space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            ${MetricCard('Tasks Executed (24h)', (18420 + state.logs.length).toLocaleString(), '+14.2%', true)}
+            ${MetricCard('Active Agents', `${activeCount} / ${state.agents.length}`, 'Healthy', true)}
+            ${MetricCard('Hours Saved (mo)', '1,284 hrs', '+22.8%', true)}
+            ${MetricCard('Success Rate', '99.4%', '+0.3%', true)}
+          </div>
+
+          <div class="bg-slateCard border border-steel rounded-xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-steel flex items-center justify-between">
+              <h3 class="font-display font-semibold text-sm">Recent Execution Runs</h3>
+              <button onclick="navTo('logs')" class="text-xs text-cyan hover:underline">View all logs</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="text-xs text-silver border-b border-steel bg-obsidian/40">
+                  <tr>
+                    <th class="px-5 py-3 font-medium">Run ID</th>
+                    <th class="px-5 py-3 font-medium">Workflow</th>
+                    <th class="px-5 py-3 font-medium">Agent</th>
+                    <th class="px-5 py-3 font-medium">Status</th>
+                    <th class="px-5 py-3 font-medium text-right">Latency</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-steel/60">
+                  ${state.logs.slice(0, 5).map(l => `
+                    <tr class="hover:bg-graphite/40">
+                      <td class="px-5 py-3 font-mono text-xs text-cyan">${l.id}</td>
+                      <td class="px-5 py-3 text-metallic">${l.workflow}</td>
+                      <td class="px-5 py-3 text-silver">${l.agent}</td>
+                      <td class="px-5 py-3">${StatusPill(l.status)}</td>
+                      <td class="px-5 py-3 font-mono text-xs text-right tabular-nums text-silver">${l.latency}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function renderWorkflows() {
+      const wf = state.workflows[0];
+      const selected = wf.nodes.find(n => n.id === state.selectedNodeId) || wf.nodes[0];
+      return renderAppShell(`
+        <div class="grid lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-8 bg-slateCard border border-steel rounded-xl p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-steel pb-4">
+              <div>
+                <h3 class="font-display font-semibold text-base">${wf.name}</h3>
+                <p class="text-xs text-silver font-mono mt-0.5 tabular-nums">${wf.runs24h.toLocaleString()} runs (24h) · Avg ${wf.avgLatency}</p>
+              </div>
+              ${StatusPill(wf.status)}
+            </div>
+            <div class="space-y-3">
+              ${wf.nodes.map((n, i) => `
+                <button onclick="setState({ selectedNodeId: '${n.id}' })" class="w-full text-left p-4 rounded-xl border transition flex items-center justify-between ${selected.id === n.id ? 'border-cyan bg-graphite' : 'border-steel bg-obsidian/60 hover:bg-graphite/50'}">
+                  <div class="flex items-center gap-3">
+                    <span class="font-mono text-xs px-2 py-1 rounded bg-slateCard border border-steel text-cyan">0${i + 1}</span>
+                    <div>
+                      <div class="text-[11px] uppercase tracking-wider text-silver">${n.type}</div>
+                      <div class="text-sm font-medium text-metallic">${n.title}</div>
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    ${StatusPill(n.status)}
+                    <div class="text-[11px] font-mono text-silver mt-1 tabular-nums">${n.latency}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-4 bg-slateCard border border-steel rounded-xl p-5 space-y-4">
+            <div>
+              <div class="text-xs uppercase tracking-wider text-cyan font-mono">Node Inspector</div>
+              <h4 class="font-display font-semibold text-lg mt-1">${selected.title}</h4>
+              <p class="text-xs text-silver font-mono">${selected.sub}</p>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="text-silver">Latency</div><div class="font-mono text-metallic mt-1 tabular-nums">${selected.latency}</div></div>
+              <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="text-silver">Max Retries</div><div class="font-mono text-metallic mt-1 tabular-nums">${selected.retries}</div></div>
+            </div>
+            <div>
+              <div class="text-xs text-silver mb-2">Sample JSON Payload</div>
+              <pre class="p-3 rounded-lg bg-obsidian border border-steel font-mono text-[11px] text-emerald overflow-x-auto">${JSON.stringify(selected.payload, null, 2)}</pre>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function renderAgents() {
+      return renderAppShell(`
+        <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${state.agents.map(a => `
+            <div class="bg-slateCard border border-steel rounded-xl p-5 flex flex-col justify-between">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="font-display font-semibold text-base text-metallic">${a.name}</h3>
+                    <span class="inline-block mt-1 px-2 py-0.5 rounded bg-obsidian border border-steel font-mono text-[10px] text-cyan">${a.model}</span>
+                  </div>
+                  <button onclick="toggleAgent('${a.id}')" class="w-10 h-5 rounded-full transition relative ${a.active ? 'bg-emerald' : 'bg-graphite border border-steel'}">
+                    <span class="block w-4 h-4 rounded-full bg-white transition transform ${a.active ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+                  </button>
+                </div>
+                <p class="text-xs text-silver mt-3 leading-relaxed">${a.desc}</p>
+              </div>
+              <div class="mt-5 pt-4 border-t border-steel flex items-center justify-between text-xs font-mono tabular-nums text-silver">
+                <span>${a.runs.toLocaleString()} runs</span>
+                <span class="text-emerald">${a.success}% ok</span>
+                <span>${a.latency}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `);
+    }
+
+    function renderLogs() {
+      const filtered = state.logs.filter(l => {
+        const matchStatus = state.logFilterStatus === 'All' || l.status === state.logFilterStatus;
+        const q = state.logSearch.toLowerCase();
+        const matchQ = !q || l.workflow.toLowerCase().includes(q) || l.agent.toLowerCase().includes(q) || l.id.toLowerCase().includes(q);
+        return matchStatus && matchQ;
+      });
+      return renderAppShell(`
+        <div class="space-y-4">
+          <div class="flex flex-col sm:flex-row gap-3 justify-between">
+            <input type="text" placeholder="Search logs, agents, or run ID..." value="${state.logSearch}" oninput="setState({ logSearch: this.value })" class="px-3 py-2 rounded-lg bg-slateCard border border-steel text-sm text-metallic focus:outline-none focus:border-cyan sm:w-80" />
+            <div class="flex flex-wrap gap-1.5">
+              ${['All', 'Completed', 'Running', 'Retrying', 'Failed'].map(s => `
+                <button onclick="setState({ logFilterStatus: '${s}' })" class="px-3 py-1.5 rounded-lg text-xs border ${state.logFilterStatus === s ? 'bg-graphite text-cyan border-cyan/40' : 'bg-slateCard text-silver border-steel'}">${s}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="bg-slateCard border border-steel rounded-xl divide-y divide-steel/70">
+            ${filtered.map(l => `
+              <div class="p-4">
+                <button onclick="setState({ expandedLogId: state.expandedLogId === '${l.id}' ? null : '${l.id}' })" class="w-full flex flex-wrap items-center justify-between gap-3 text-left">
+                  <div class="flex items-center gap-3">
+                    <span class="font-mono text-xs text-cyan">${l.id}</span>
+                    <span class="text-sm font-medium text-metallic">${l.workflow}</span>
+                    <span class="text-xs text-silver hidden sm:inline">· ${l.agent}</span>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    ${StatusPill(l.status)}
+                    <span class="font-mono text-xs text-silver tabular-nums">${l.latency}</span>
+                    <span class="text-xs text-silver">${l.time}</span>
+                  </div>
+                </button>
+                ${state.expandedLogId === l.id ? `
+                  <div class="mt-3 pt-3 border-t border-steel/60 grid md:grid-cols-2 gap-3 font-mono text-[11px]">
+                    <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="text-silver mb-1">Input Payload</div><div class="text-metallic break-all">${l.input}</div></div>
+                    <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="text-silver mb-1">Output (${l.tokens} tokens)</div><div class="text-emerald break-all">${l.output}</div></div>
+                  </div>
+                ` : ''}
+              </div>
+            `).join('') || `<div class="p-8 text-center text-sm text-silver">No logs match your filters.</div>`}
+          </div>
+        </div>
+      `);
+    }
+
+    function renderIntegrations() {
+      const cats = ['All', 'CRM', 'Messaging', 'Billing', 'Docs', 'DevOps', 'Core'];
+      const list = state.integrations.filter(i => state.integrationFilter === 'All' || i.cat === state.integrationFilter);
+      return renderAppShell(`
+        <div class="space-y-5">
+          <div class="flex flex-wrap gap-1.5">
+            ${cats.map(c => `
+              <button onclick="setState({ integrationFilter: '${c}' })" class="px-3 py-1.5 rounded-lg text-xs border ${state.integrationFilter === c ? 'bg-graphite text-cyan border-cyan/40' : 'bg-slateCard text-silver border-steel'}">${c}</button>
+            `).join('')}
+          </div>
+          <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${list.map(i => `
+              <div class="bg-slateCard border border-steel rounded-xl p-5 flex flex-col justify-between">
+                <div>
+                  <div class="flex items-center justify-between">
+                    <h3 class="font-display font-semibold text-base text-metallic">${i.name}</h3>
+                    <span class="text-[11px] font-mono text-silver">${i.cat}</span>
+                  </div>
+                  <p class="text-xs text-silver mt-2 leading-relaxed">${i.desc}</p>
+                </div>
+                <div class="mt-5 flex items-center justify-between">
+                  ${i.connected ? StatusPill('Active') : '<span class="text-xs text-silver">Not connected</span>'}
+                  <button onclick="toggleIntegration('${i.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium border ${i.connected ? 'border-steel bg-obsidian text-silver hover:text-metallic' : 'border-pulse bg-pulse text-white'}">
+                    ${i.connected ? 'Disconnect' : 'Configure'}
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    function renderSettings() {
+      return renderAppShell(`
+        <div class="space-y-6">
+          <div class="bg-slateCard border border-steel rounded-xl p-5">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="font-display font-semibold text-base">API Keys</h3>
+                <p class="text-xs text-silver">Manage runtime keys for webhook authentication.</p>
+              </div>
+              <button onclick="createApiKey()" class="px-3 py-1.5 rounded-lg bg-pulse hover:bg-blue-500 text-white text-xs font-medium">+ Generate Key</button>
+            </div>
+            <div class="divide-y divide-steel/60">
+              ${state.apiKeys.map(k => `
+                <div class="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div>
+                    <div class="font-medium text-metallic">${k.name}</div>
+                    <div class="font-mono text-xs text-cyan">${k.prefix}</div>
+                  </div>
+                  <div class="text-xs text-silver font-mono">Created ${k.created} · Used ${k.lastUsed}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="bg-slateCard border border-steel rounded-xl p-5">
+            <h3 class="font-display font-semibold text-base mb-4">Role Permissions</h3>
+            <div class="grid sm:grid-cols-3 gap-3 text-xs">
+              <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="font-semibold text-metallic mb-1">Admin</div><div class="text-silver">Full access to billing, SSO, keys, and audit logs.</div></div>
+              <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="font-semibold text-metallic mb-1">Builder</div><div class="text-silver">Create workflows, toggle agents, inspect run payloads.</div></div>
+              <div class="p-3 rounded-lg bg-obsidian border border-steel"><div class="font-semibold text-metallic mb-1">Viewer</div><div class="text-silver">Read-only access to dashboards and execution history.</div></div>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function renderCommandPalette() {
+      if (!cmdOpen) return '';
+      const actions = [
+        ['Overview Dashboard', 'dashboard'],
+        ['Workflow Builder', 'workflows'],
+        ['AI Agents Directory', 'agents'],
+        ['Execution Logs', 'logs'],
+        ['Integrations Hub', 'integrations'],
+        ['Team & Settings', 'settings'],
+        ['Public Marketing Site', 'home']
+      ].filter(([label]) => label.toLowerCase().includes(cmdQuery.toLowerCase()));
+
+      return `
+        <div class="fixed inset-0 z-50 bg-obsidian/70 backdrop-blur-sm flex items-start justify-center pt-24 px-4" onclick="if(event.target===this)toggleCmd()">
+          <div class="w-full max-w-lg bg-slateCard border border-steel rounded-2xl overflow-hidden shadow-2xl">
+            <input type="text" autofocus placeholder="Jump to view..." value="${cmdQuery}" oninput="cmdQuery=this.value; render();" class="w-full px-4 py-3.5 bg-transparent border-b border-steel text-sm text-metallic focus:outline-none" />
+            <div class="p-2 max-h-72 overflow-y-auto">
+              ${actions.map(([label, r]) => `
+                <button onclick="cmdOpen=false; navTo('${r}')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm text-silver hover:bg-graphite hover:text-cyan flex items-center justify-between">
+                  <span>${label}</span>
+                  <span class="font-mono text-[11px] text-silver">/${r === 'home' ? '' : r}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      let view = '';
+      switch (state.route) {
+        case 'dashboard': view = renderDashboard(); break;
+        case 'workflows': view = renderWorkflows(); break;
+        case 'agents': view = renderAgents(); break;
+        case 'logs': view = renderLogs(); break;
+        case 'integrations': view = renderIntegrations(); break;
+        case 'settings': view = renderSettings(); break;
+        default: view = renderHome();
+      }
+      root.innerHTML = view + renderCommandPalette();
+    }
+
+    render();
+  </script>
+</body>
+</html>
